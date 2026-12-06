@@ -38,6 +38,70 @@ enum WireGuard {
         return key
     }
 
+    static func backupDirectory(
+        home: URL = FileManager.default.homeDirectoryForCurrentUser,
+        configRoot: URL? = nil,
+        fileManager: FileManager = .default
+    ) -> URL {
+        var candidates: [URL] = []
+        if let cloudRoot = profileCloudRoot(home: home, configRoot: configRoot) {
+            candidates.append(URL(fileURLWithPath: cloudRoot, isDirectory: true)
+                .appendingPathComponent("lab-vpn", isDirectory: true))
+        }
+        candidates.append(contentsOf: [
+            home.appendingPathComponent("My Drive/lab-vpn", isDirectory: true),
+            home.appendingPathComponent("Google Drive/My Drive/lab-vpn", isDirectory: true),
+            home.appendingPathComponent("OneDrive/lab-vpn", isDirectory: true)
+        ])
+        for candidate in candidates {
+            var isDirectory: ObjCBool = false
+            if fileManager.fileExists(atPath: candidate.path, isDirectory: &isDirectory), isDirectory.boolValue {
+                return candidate
+            }
+        }
+        return home
+    }
+
+    private static func profileCloudRoot(home: URL, configRoot: URL?) -> String? {
+        let baseConfig: URL
+        if let configRoot {
+            baseConfig = configRoot
+        } else if let xdg = ProcessInfo.processInfo.environment["XDG_CONFIG_HOME"], !xdg.isEmpty {
+            baseConfig = URL(fileURLWithPath: xdg, isDirectory: true)
+        } else {
+            baseConfig = home.appendingPathComponent(".config", isDirectory: true)
+        }
+        let profileURL = baseConfig.appendingPathComponent("dotfiles/profile")
+        guard let contents = try? String(contentsOf: profileURL, encoding: .utf8) else { return nil }
+        for rawLine in contents.components(separatedBy: .newlines) {
+            var line = rawLine.trimmingCharacters(in: .whitespaces)
+            if line.isEmpty || line.hasPrefix("#") { continue }
+            if line.hasPrefix("export ") {
+                line = String(line.dropFirst("export ".count)).trimmingCharacters(in: .whitespaces)
+            }
+            guard line.hasPrefix("CLOUD_ROOT=") else { continue }
+            var value = String(line.dropFirst("CLOUD_ROOT=".count)).trimmingCharacters(in: .whitespaces)
+            var singleQuoted = false
+            if value.count >= 2 && value.hasPrefix("\"") && value.hasSuffix("\"") {
+                value = String(value.dropFirst().dropLast())
+            } else if value.count >= 2 && value.hasPrefix("'") && value.hasSuffix("'") {
+                value = String(value.dropFirst().dropLast())
+                singleQuoted = true
+            }
+            if !singleQuoted {
+                value = value.replacingOccurrences(of: "${HOME}", with: home.path)
+                value = value.replacingOccurrences(of: "$HOME", with: home.path)
+            }
+            if value == "~" {
+                value = home.path
+            } else if value.hasPrefix("~/") {
+                value = home.appendingPathComponent(String(value.dropFirst(2))).path
+            }
+            if !value.isEmpty { return value }
+        }
+        return nil
+    }
+
     static func restoreBackup(_ url: URL, passphrase: String) throws -> String {
         guard !passphrase.isEmpty, !passphrase.contains(where: { $0.isNewline }) else {
             throw VPNError("Enter the backup passphrase on a single line.")

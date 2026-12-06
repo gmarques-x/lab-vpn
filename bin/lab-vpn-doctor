@@ -1,0 +1,178 @@
+#!/usr/bin/env bash
+# Read-only health check for Lab VPN (standalone or via ~/.config/dotfiles/doctor.d/lab-vpn).
+# Usage: lab-vpn-doctor [-h|--help]
+set -uo pipefail
+
+for arg in "$@"; do
+  case "$arg" in
+    -h|--help)
+      cat <<'EOF'
+Usage: lab-vpn-doctor [-h|--help]
+
+Read-only health check for Lab VPN:
+  - Lab VPN.app installation and strict code signature
+  - wireguard-tools (wg, wg-quick, wireguard-go) availability
+  - <Cloud>/lab-vpn encrypted backup availability
+  - Optional password-free helper service status
+EOF
+      exit 0
+      ;;
+    *)
+      printf 'Usage: lab-vpn-doctor [-h|--help]\n' >&2
+      exit 2
+      ;;
+  esac
+done
+
+CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}"
+HELPER_SOCKET="${LAB_VPN_HELPER_SOCKET:-/Library/PrivilegedHelperTools/com.gmarques.lab-vpn/control.sock}"
+
+if [ -t 1 ]; then
+  B=$'\033[1m' DIM=$'\033[2m' G=$'\033[32m' Y=$'\033[33m' C=$'\033[36m' N=$'\033[0m'
+else
+  B="" DIM="" G="" Y="" C="" N=""
+fi
+
+OK_N=0
+WARN_N=0
+
+ok()     { OK_N=$((OK_N + 1)); printf '  %s✓%s %s\n' "$G" "$N" "$1"; }
+warn()   { WARN_N=$((WARN_N + 1)); printf '  %s!%s %s\n' "$Y" "$N" "$1"; }
+info()   { printf '  %s·%s %s\n' "$DIM" "$N" "$1"; }
+pretty() { printf '%s' "${1/#"$HOME"/\~}"; }
+
+find_bin() {
+  local name="$1"
+  if command -v "$name" >/dev/null 2>&1; then
+    command -v "$name"
+    return 0
+  fi
+  for candidate in "/opt/homebrew/bin/$name" "/usr/local/bin/$name"; do
+    if [ -x "$candidate" ]; then
+      printf '%s' "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+read_profile_cloud_root() {
+  local profile="$CONFIG/dotfiles/profile"
+  [ -r "$profile" ] || return 1
+  local raw="" line="" val=""
+  while IFS= read -r raw || [ -n "$raw" ]; do
+    line="${raw#"${raw%%[![:space:]]*}"}"
+    [ -z "$line" ] && continue
+    case "$line" in
+      \#*) continue ;;
+      export\ *) line="${line#export }" ; line="${line#"${line%%[![:space:]]*}"}" ;;
+    esac
+    case "$line" in
+      CLOUD_ROOT=*)
+        val="${line#CLOUD_ROOT=}"
+        val="${val#"${val%%[![:space:]]*}"}"
+        val="${val%"${val##*[![:space:]]}"}"
+        local single=0
+        case "$val" in
+          \"*\") val="${val#\"}"; val="${val%\"}" ;;
+          \'*\') val="${val#\'}"; val="${val%\'}"; single=1 ;;
+        esac
+        if [ "$single" = 0 ]; then
+          val="${val//\$\{HOME\}/$HOME}"
+          val="${val//\$HOME/$HOME}"
+        fi
+        case "$val" in
+          "~") val="$HOME" ;;
+          "~/"*) val="$HOME/${val#\~/}" ;;
+        esac
+        if [ -n "$val" ]; then
+          printf '%s' "$val"
+          return 0
+        fi
+        ;;
+    esac
+  done < "$profile"
+  return 1
+}
+
+resolve_backup_dir() {
+  local cloud_root=""
+  local candidates=()
+  if cloud_root="$(read_profile_cloud_root 2>/dev/null)"; then
+    candidates+=("$cloud_root/lab-vpn")
+  fi
+  candidates+=(
+    "$HOME/My Drive/lab-vpn"
+    "$HOME/Google Drive/My Drive/lab-vpn"
+    "$HOME/OneDrive/lab-vpn"
+  )
+  local candidate=""
+  for candidate in "${candidates[@]}"; do
+    if [ -d "$candidate" ]; then
+      printf '%s' "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+printf '%sLab VPN%s\n' "$B$C" "$N"
+
+# 1. Lab VPN.app bundle and code signature
+APP_PATH=""
+if [ -n "${LAB_VPN_APPS_DIR:-}" ]; then
+  if [ -d "$LAB_VPN_APPS_DIR/Lab VPN.app" ]; then
+    APP_PATH="$LAB_VPN_APPS_DIR/Lab VPN.app"
+  fi
+else
+  for dir in "$HOME/Applications" "/Applications"; do
+    if [ -d "$dir/Lab VPN.app" ]; then
+      APP_PATH="$dir/Lab VPN.app"
+      break
+    fi
+  done
+fi
+
+if [ -n "$APP_PATH" ]; then
+  if /usr/bin/codesign --verify --strict "$APP_PATH" >/dev/null 2>&1; then
+    ok "Lab VPN.app installed & signed ($(pretty "$APP_PATH"))"
+  else
+    warn "Lab VPN.app failed codesign --verify --strict ($(pretty "$APP_PATH"))"
+  fi
+else
+  warn "Lab VPN.app not found in $(pretty "${LAB_VPN_APPS_DIR:-$HOME/Applications}") (run: lab-vpn/install.sh)"
+fi
+
+# 2. wireguard-tools availability
+for tool in wg wg-quick wireguard-go; do
+  if tool_path="$(find_bin "$tool")"; then
+    ok "$tool ($tool_path)"
+  else
+    warn "$tool missing (install with: brew install wireguard-tools)"
+  fi
+done
+
+# 3. Encrypted backup directory availability
+if backup_dir="$(resolve_backup_dir)"; then
+  enc_count=0
+  for f in "$backup_dir"/*.enc; do
+    [ -e "$f" ] && enc_count=$((enc_count + 1))
+  done
+  if [ "$enc_count" -gt 0 ]; then
+    ok "encrypted backup available ($(pretty "$backup_dir"): $enc_count .enc file(s))"
+  else
+    warn "backup folder $(pretty "$backup_dir") exists but has no .enc files"
+  fi
+else
+  warn "encrypted backup folder (<Cloud>/lab-vpn) not found"
+fi
+
+# 4. Password-free helper status (informational)
+if [ -S "$HELPER_SOCKET" ] || [ -e "$HELPER_SOCKET" ]; then
+  ok "password-free helper service enabled"
+else
+  info "password-free helper not enabled (open Lab VPN -> Enable Password-Free Controls...)"
+fi
+
+printf '  %sSummary:%s %d ok · %d warn\n' "$DIM" "$N" "$OK_N" "$WARN_N"
+[ "$WARN_N" -eq 0 ]

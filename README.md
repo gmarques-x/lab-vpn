@@ -1,19 +1,57 @@
 # Lab VPN
 
-A macOS 13+ menu bar app for managing Homebrew WireGuard tunnels. Build with `./build.sh` and open `dist/Lab VPN.app`. It appears as a shield in the menu bar. If the WireGuard commands are missing, install them with `brew install wireguard-tools`.
+A standalone macOS 13+ menu bar app for managing Homebrew WireGuard tunnels, with optional password-free controls and automatic integration with `dotfiles` (`~/.config/dotfiles/profile` and `doctor.d/`).
 
-1. Open the shield menu and choose **Manage Profiles… → Add → Home Lab**.
-2. Save the profile and choose **Copy Public Key**.
-3. On Warden, edit **VPN → WireGuard → Peers → MacBook Air**. Confirm its Allowed IPs includes `10.150.99.3/32`, replace that peer’s public key with the copied key, then save and apply.
-4. From the home network, choose **Connect** in Lab VPN and approve the macOS administrator prompt. **Tunnel up** reports a local interface. Open `https://10.150.10.1` to confirm you can reach Warden.
-5. Choose **Disconnect** to stop the tunnel. Quitting the app leaves an active tunnel up. Reopen the app to disconnect it.
+## Quick Install
 
-The profile manager also accepts WireGuard configuration files and supports creating, editing, and deleting profiles. It supports standard interface and peer fields, including multiple peers, and rejects shell hooks and routing overrides. Profiles are saved in Keychain. During connection, `wg-quick` reads a temporary configuration with restricted permissions that is removed after the operation. Keep the app at a stable path to make Keychain access consistent.
+```bash
+git clone https://github.com/gmarques-x/lab-vpn.git ~/Developer/lab-vpn
+cd ~/Developer/lab-vpn
+./install.sh
+```
 
-Run `./test.sh` to verify profile validation and Homebrew key generation.
+The installer launches the interactive **Zen TUI** (with automatic plain-CLI fallback when non-interactive or when `--plain` is passed):
+1. Checks and installs `wireguard-tools` via Homebrew if missing.
+2. Builds `dist/Lab VPN.app` (`./build.sh`) and verifies `codesign --verify --strict`.
+3. Atomically stages and installs `Lab VPN.app` into `~/Applications/Lab VPN.app` (backing up any previous version).
+4. Registers `~/.config/dotfiles/doctor.d/lab-vpn` so `dots-doctor` automatically checks Lab VPN health.
+5. Displays highlighted manual steps remaining (enabling Password-Free Controls and restoring your encrypted tunnel backup).
 
-## Password-free controls
+### Installer Options
 
-Choose **Enable Password-Free Controls…** in the shield menu and approve the macOS administrator prompt. The installer registers a launchd service and installs root-owned copies of the WireGuard tools and Bash. The service accepts only validated Lab VPN tunnel requests from the macOS account that installed it. Profile keys remain in Keychain and are sent to the service over its local socket only when connecting.
+```bash
+./install.sh                         # Interactive Zen TUI install into ~/Applications
+./install.sh --plain                 # Plain line-by-line CLI output
+./install.sh --non-interactive       # Unattended install (no prompts)
+./install.sh --apps-dir /path/to/dir # Custom Applications target directory
+./install.sh --uninstall             # Remove ~/Applications/Lab VPN.app and doctor.d symlink
+```
 
-The service keeps the tool versions bundled with the app at setup. Homebrew upgrades alone do not update its copies.
+## Setup & Daily Use
+
+1. Open **Lab VPN.app** — a shield icon appears in the menu bar.
+2. **Restore an encrypted backup (recommended):** Choose **Manage Profiles… → Add → Restore Home Lab Backup…**. Lab VPN automatically opens your cloud backup folder by checking:
+   1. `CLOUD_ROOT/lab-vpn` from `~/.config/dotfiles/profile` (if present)
+   2. `~/My Drive/lab-vpn`
+   3. `~/Google Drive/My Drive/lab-vpn`
+   4. `~/OneDrive/lab-vpn`
+   5. `~` (fallback)
+3. **Or create a new profile:** Choose **Manage Profiles… → Add → Home Lab** (or **Empty Profile** / **Import WireGuard File…**), fill in your server `PublicKey`, `Endpoint`, `Address`, and `AllowedIPs`, save, and choose **Copy Public Key** to register the client peer on your WireGuard server.
+4. Click **Connect** to bring up the tunnel and **Disconnect** to stop it. Quitting the app leaves an active tunnel running until you disconnect it.
+
+Profiles are stored in the macOS Keychain. `Configuration.validate` allows standard WireGuard interface/peer fields (including multiple peers) and rejects shell-execution hooks (`PreUp`, `PostUp`, `PreDown`, `PostDown`) and routing overrides (`Table`, `SaveConfig`). During connection, `wg-quick` reads a temporary root-owned `0600` config that is deleted immediately afterward.
+
+## Password-Free Controls
+
+Choose **Enable Password-Free Controls…** from the menu bar shield and approve the one-time macOS administrator prompt. This installs a root-owned `launchd` helper (`/Library/PrivilegedHelperTools/com.gmarques.lab-vpn`) along with bundled copies of `wg`, `wg-quick`, `wireguard-go`, and `bash`. The helper only accepts validated tunnel requests over its local Unix socket from the installing macOS UID.
+
+> **Note:** The helper keeps the WireGuard tool binaries bundled at setup time. Re-run `./install.sh` and re-enable the helper if you want it to pick up newer Homebrew WireGuard releases.
+
+## Health Check & Development
+
+```bash
+./test.sh                                      # Run Swift unit tests
+./build.sh                                     # Build & ad-hoc sign dist/Lab VPN.app
+codesign --verify --strict "dist/Lab VPN.app"  # Verify bundle signature
+./bin/lab-vpn-doctor                           # Run standalone health check
+```

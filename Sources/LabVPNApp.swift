@@ -342,7 +342,7 @@ private struct ProfileManager: View {
             let config = grove ? Configuration.grove(privateKey: key) :
                 "[Interface]\nPrivateKey = \(key)\nAddress = \n\n[Peer]\nPublicKey = \nAllowedIPs = \nEndpoint = \n"
             showDraft(Profile(id: UUID(), name: grove ? "Home Lab" : "New Tunnel", configuration: config))
-            editingConfiguration = !grove
+            editingConfiguration = true
         } catch {
             model.error = error.localizedDescription
         }
@@ -369,14 +369,13 @@ private struct ProfileManager: View {
         }
         let panel = NSOpenPanel()
         panel.title = "Open Encrypted Home Lab Backup"
-        panel.directoryURL = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("OneDrive/lab-vpn", isDirectory: true)
+        panel.directoryURL = WireGuard.backupDirectory()
         panel.allowedContentTypes = [UTType(filenameExtension: "enc") ?? .data]
         guard panel.runModal() == .OK, let url = panel.url else { return }
 
         let alert = NSAlert()
         alert.messageText = "Restore Home Lab"
-        alert.informativeText = "Enter the passphrase you chose for the OneDrive backup."
+        alert.informativeText = "Enter the passphrase you chose for the encrypted Home Lab backup."
         alert.addButton(withTitle: "Decrypt")
         alert.addButton(withTitle: "Cancel")
         let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))

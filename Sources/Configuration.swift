@@ -13,12 +13,12 @@ enum Configuration {
         """
         [Interface]
         PrivateKey = \(privateKey)
-        Address = 10.150.99.3/32
+        Address = 10.0.0.2/32
 
         [Peer]
-        PublicKey = y1TYBKKa2SJsy/MpnKQX0nS8UpJkKXqW3V5wE9VopQ0=
-        Endpoint = 192.168.150.3:51820
-        AllowedIPs = 10.150.0.0/16
+        PublicKey = 
+        Endpoint = vpn.example.com:51820
+        AllowedIPs = 10.0.0.0/24
         PersistentKeepalive = 25
         """
     }
