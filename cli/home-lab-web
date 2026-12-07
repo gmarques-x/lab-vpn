@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+"""Open the Home Lab web dashboard in the default browser."""
+
+from __future__ import annotations
+
+import argparse
+import platform
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+CLI_DIR = Path(__file__).resolve().parent
+if str(CLI_DIR) not in sys.path:
+    sys.path.insert(0, str(CLI_DIR))
+
+from home_lab_tui.config import normalize_urls, resolve_urls, save_dashboard_url
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="home-lab-web",
+        description="Open the Home Lab web dashboard in your default browser.",
+    )
+    parser.add_argument(
+        "--url",
+        default=None,
+        help="Dashboard URL to open (default: $HOME_LAB_WEB_URL, ~/.config/lab-vpn/config, or <Cloud>/lab-vpn/dashboard.conf)",
+    )
+    parser.add_argument(
+        "--configure",
+        metavar="URL",
+        default=None,
+        help="Save dashboard URL to ~/.config/lab-vpn/config and exit",
+    )
+    parser.add_argument(
+        "--print",
+        dest="print_only",
+        action="store_true",
+        help="Print the resolved dashboard URL without opening the browser",
+    )
+    args = parser.parse_args(argv)
+
+    if args.configure is not None:
+        try:
+            web_url, _ = normalize_urls(args.configure)
+            saved = save_dashboard_url(web_url, also_cloud=False)
+            print(f"Saved DASHBOARD_URL={web_url} -> {saved}")
+            return 0
+        except Exception as exc:
+            sys.stderr.write(f"home-lab-web: {exc}\n")
+            return 2
+
+    try:
+        web_url, _, _ = resolve_urls(
+            cli_url=args.url,
+            prefer_web_env=True,
+            allow_prompt=not args.print_only,
+        )
+    except Exception as exc:
+        sys.stderr.write(f"home-lab-web: {exc}\n")
+        return 2
+
+    if args.print_only:
+        print(web_url)
+        return 0
+
+    print(f"Opening {web_url}")
+    if platform.system() == "Darwin":
+        return subprocess.call(["open", web_url])
+    opener = shutil.which("xdg-open")
+    if opener:
+        subprocess.Popen([opener, web_url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return 0
+    sys.stderr.write(f"home-lab-web: no browser opener found (tried open, xdg-open). URL: {web_url}\n")
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

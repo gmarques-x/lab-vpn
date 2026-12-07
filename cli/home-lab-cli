@@ -1,0 +1,16 @@
+#!/usr/bin/env python3
+"""home-lab-cli TUI entrypoint (self-contained inside lab-vpn)."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+CLI_DIR = Path(__file__).resolve().parent
+if str(CLI_DIR) not in sys.path:
+    sys.path.insert(0, str(CLI_DIR))
+
+from home_lab_tui.app import main
+
+if __name__ == "__main__":
+    raise SystemExit(main())

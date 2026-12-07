@@ -9,7 +9,7 @@
 #   --non-interactive     Run unattended without prompts or Zen TUI
 #   --apps-dir DIR        Target Applications directory (default: ~/Applications)
 #   --backup-dir DIR      Backup directory for replaced app bundles
-#   --uninstall           Remove Lab VPN.app and doctor.d registration
+#   --uninstall           Remove Lab VPN.app, home-lab CLI links, and doctor.d registration
 #   --demo                Preview the Zen TUI without modifying the system
 #   --worker              Internal flag used when launched by bin/install-tui.py
 #   -h, --help            Show this help
@@ -32,7 +32,7 @@ Options:
   --non-interactive     Run without prompts (plain CLI output)
   --apps-dir DIR        Target Applications directory (default: ~/Applications)
   --backup-dir DIR      Backup directory for replaced app bundles
-  --uninstall           Remove Lab VPN.app and doctor.d registration
+  --uninstall           Remove Lab VPN.app, home-lab CLI links, and doctor.d registration
   --demo                Preview the Zen TUI without modifying the system
   -h, --help            Show this help
 
@@ -394,7 +394,7 @@ resolve_backup_dir() {
 # ---------------------------------------------------------------- Uninstall
 
 run_uninstall() {
-  tui_init "lab-vpn" "Uninstall Lab VPN" "Remove App" "Remove Doctor Hook"
+  tui_init "lab-vpn" "Uninstall Lab VPN" "Remove App" "Remove Doctor Hook" "Remove Home Lab CLI"
 
   tui_step 0 "Remove App"
   local destination="$APPS_DIR/$APP_NAME"
@@ -422,6 +422,26 @@ run_uninstall() {
     tui_task_skip "doctor.d/lab-vpn not registered"
   fi
 
+  tui_step 2 "Remove Home Lab CLI"
+  local bin_dir="$HOME/.local/bin" cmd="" link_path="" link_target="" src_path=""
+  for cmd in home-lab-cli home-lab-web; do
+    link_path="$bin_dir/$cmd"
+    src_path="$REPO_DIR/cli/$cmd"
+    if [ -L "$link_path" ]; then
+      link_target="$(readlink "$link_path" 2>/dev/null || true)"
+      if [ "$link_target" = "$src_path" ] || [ "$link_path" -ef "$src_path" ]; then
+        rm -f "$link_path" || die "Could not remove $link_path"
+        tui_task_done "Removed $cmd" "$(pretty "$link_path")"
+      else
+        tui_task_warn "$cmd points elsewhere ($link_target)" "left untouched"
+      fi
+    elif [ -e "$link_path" ]; then
+      tui_task_warn "$cmd is not a symlink" "left untouched"
+    else
+      tui_task_skip "$cmd not installed"
+    fi
+  done
+
   local helper_dir="${LAB_VPN_HELPER_DIR:-$(dirname "$HELPER_SOCKET")}"
   if [ -e "$HELPER_SOCKET" ] || [ -d "$helper_dir" ]; then
     tui_manual_action \
@@ -442,6 +462,7 @@ run_install() {
     "Build & Sign" \
     "Install App" \
     "Doctor Hook" \
+    "Home Lab CLI" \
     "Cloud Backup & Summary"
 
   # Step 0: Ensure wireguard-tools is installed
@@ -543,8 +564,29 @@ run_install() {
     tui_task_done "Registered doctor.d/lab-vpn" "$(pretty "$DOCTOR_LINK")"
   fi
 
-  # Step 4: Cloud backup check & manual actions
-  tui_step 4 "Cloud Backup & Summary"
+  # Step 4: Install self-contained home-lab-cli and home-lab-web launchers
+  tui_step 4 "Home Lab CLI"
+  local bin_dir="$HOME/.local/bin" cmd="" cli_src="" cli_link=""
+  mkdir -p "$bin_dir" || die "Could not create $bin_dir"
+  for cmd in home-lab-cli home-lab-web; do
+    cli_src="$REPO_DIR/cli/$cmd"
+    cli_link="$bin_dir/$cmd"
+    chmod +x "$cli_src" 2>/dev/null || true
+    if [ -L "$cli_link" ] && [ "$cli_link" -ef "$cli_src" ]; then
+      tui_task_done "$cmd" "already installed"
+    else
+      if [ -e "$cli_link" ] || [ -L "$cli_link" ]; then
+        mkdir -p "$BACKUP_DIR" || die "Could not create backup directory $BACKUP_DIR"
+        mv "$cli_link" "$BACKUP_DIR/$cmd" || die "Could not back up existing $cli_link"
+        USED_BACKUP="$BACKUP_DIR"
+      fi
+      ln -s "$cli_src" "$cli_link" || die "Could not link $cli_link -> $cli_src"
+      tui_task_done "Installed $cmd" "$(pretty "$cli_link")"
+    fi
+  done
+
+  # Step 5: Cloud backup check & manual actions
+  tui_step 5 "Cloud Backup & Summary"
   local backup_display="<Cloud>/lab-vpn"
   local detected_backup=""
   if detected_backup="$(resolve_backup_dir 2>/dev/null)"; then

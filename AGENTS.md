@@ -8,6 +8,7 @@ Standalone macOS 13+ Swift/SwiftUI menu bar app for managing Homebrew WireGuard 
 - `Tests/main.swift` — Swift test suite covering WireGuard config validation, key generation, encrypted backup restore, and dynamic `<Cloud>/lab-vpn` lookup.
 - `bin/install-tui.py` — Vendored zero-dependency Python 3.9+ Zen TUI driver.
 - `bin/lab-vpn-doctor` — Executable health check registered into `~/.config/dotfiles/doctor.d/lab-vpn`.
+- `cli/` — Self-contained `home-lab-cli` (24-bit TUI), `home-lab-web` (browser launcher), and `home_lab_tui/` package (zero external repo dependencies, zero hardcoded LAN IPs; reads URL from `~/.config/lab-vpn/config` or `<Cloud>/lab-vpn/dashboard.conf`).
 - `build.sh`, `test.sh`, `install.sh` — Build, test, and Zen TUI install/uninstall entrypoints.
 
 ## Safe Commands
