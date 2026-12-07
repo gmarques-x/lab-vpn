@@ -15,8 +15,7 @@ The installer launches the interactive **Zen TUI** (with automatic plain-CLI fal
 2. Builds `dist/Lab VPN.app` (`./build.sh`) and verifies `codesign --verify --strict`.
 3. Atomically stages and installs `Lab VPN.app` into `~/Applications/Lab VPN.app` (backing up any previous version).
 4. Registers `~/.config/dotfiles/doctor.d/lab-vpn` so `dots-doctor` automatically checks Lab VPN health.
-5. Installs companion `home-lab-cli` and `home-lab-web` launchers into `~/.local/bin` from the companion `home-lab` repository (cloning it into `~/Developer/home-lab` if not already present).
-6. Displays highlighted manual steps remaining (enabling Password-Free Controls and restoring your encrypted tunnel backup).
+5. Displays highlighted manual steps remaining (enabling Password-Free Controls and restoring your encrypted tunnel backup).
 
 ### Installer Options
 
@@ -25,7 +24,7 @@ The installer launches the interactive **Zen TUI** (with automatic plain-CLI fal
 ./install.sh --plain                 # Plain line-by-line CLI output
 ./install.sh --non-interactive       # Unattended install (no prompts)
 ./install.sh --apps-dir /path/to/dir # Custom Applications target directory
-./install.sh --uninstall             # Remove ~/Applications/Lab VPN.app, home-lab CLI links, and doctor.d symlink
+./install.sh --uninstall             # Remove ~/Applications/Lab VPN.app and doctor.d symlink
 ```
 
 ## Setup & Daily Use
