@@ -311,13 +311,8 @@ class MockLabBackend:
                     ],
                     "ddns": {"ok": 4, "total": 4},
                     "dhcp": {
-                        "ha": "ok (active-active)",
-                        "leases": [
-                            {"hostname": "client1.lab.internal", "ip": "10.0.30.101", "ends": "14:30 UTC"},
-                            {"hostname": "client2.lab.internal", "ip": "10.0.30.102", "ends": "14:28 UTC"},
-                            {"hostname": "client3.lab.internal", "ip": "10.0.30.103", "ends": "14:31 UTC"},
-                            {"hostname": "client4.lab.internal", "ip": "10.0.30.104", "ends": "14:29 UTC"},
-                        ],
+                        "ha": {"name": "lab-dhcp", "status": "ok", "mode": "active-active"},
+                        "leases": 4,
                         "pool": {"used": 4, "total": 100, "start": "10.0.30.100", "end": "10.0.30.199"},
                         "renews": 42,
                     },
