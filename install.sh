@@ -32,7 +32,7 @@ Options:
   --non-interactive     Run without prompts (plain CLI output)
   --apps-dir DIR        Target Applications directory (default: ~/Applications)
   --backup-dir DIR      Backup directory for replaced app bundles
-  --uninstall           Remove Lab VPN.app and ~/.config/dotfiles/doctor.d/lab-vpn
+  --uninstall           Remove Lab VPN.app, home-lab CLI links, and doctor.d registration
   --demo                Preview the Zen TUI without modifying the system
   -h, --help            Show this help
 
@@ -40,6 +40,8 @@ Environment variables:
   LAB_VPN_APPS_DIR        Default target Applications directory
   LAB_VPN_PLAIN=1         Disable the Zen TUI
   LAB_VPN_NONINTERACTIVE=1 Run without prompts
+  HOME_LAB_REPO           Path to companion home-lab checkout (default: sibling/~/Developer/home-lab)
+  HOME_LAB_REPO_URL       Git URL used to clone home-lab when missing
 EOF
 }
 
@@ -391,10 +393,46 @@ resolve_backup_dir() {
   return 1
 }
 
+resolve_home_lab_repo() {
+  local candidates=()
+  if [ -n "${HOME_LAB_REPO:-}" ]; then
+    candidates+=("$HOME_LAB_REPO")
+  else
+    candidates+=(
+      "$(dirname "$REPO_DIR")/home-lab"
+      "$HOME/Developer/home-lab"
+    )
+  fi
+  local candidate=""
+  for candidate in "${candidates[@]}"; do
+    if [ -x "$candidate/cli/install.sh" ] || [ -f "$candidate/cli/install.sh" ]; then
+      printf '%s' "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+resolve_home_lab_clone_url() {
+  if [ -n "${HOME_LAB_REPO_URL:-}" ]; then
+    printf '%s' "$HOME_LAB_REPO_URL"
+    return 0
+  fi
+  local origin=""
+  origin="$(git -C "$REPO_DIR" remote get-url origin 2>/dev/null || true)"
+  if [ -n "$origin" ]; then
+    case "$origin" in
+      */lab-vpn.git) printf '%s' "${origin%/lab-vpn.git}/home-lab.git"; return 0 ;;
+      */lab-vpn)     printf '%s' "${origin%/lab-vpn}/home-lab"; return 0 ;;
+    esac
+  fi
+  printf '%s' "https://github.com/gmarques-x/home-lab.git"
+}
+
 # ---------------------------------------------------------------- Uninstall
 
 run_uninstall() {
-  tui_init "lab-vpn" "Uninstall Lab VPN" "Remove App" "Remove Doctor Hook"
+  tui_init "lab-vpn" "Uninstall Lab VPN" "Remove App" "Remove Doctor Hook" "Remove Home Lab CLI"
 
   tui_step 0 "Remove App"
   local destination="$APPS_DIR/$APP_NAME"
@@ -422,6 +460,28 @@ run_uninstall() {
     tui_task_skip "doctor.d/lab-vpn not registered"
   fi
 
+  tui_step 2 "Remove Home Lab CLI"
+  local bin_dir="$HOME/.local/bin" cmd="" link_path="" link_target=""
+  for cmd in home-lab-cli home-lab-web; do
+    link_path="$bin_dir/$cmd"
+    if [ -L "$link_path" ]; then
+      link_target="$(readlink "$link_path" 2>/dev/null || true)"
+      case "$link_target" in
+        */home-lab/cli/"$cmd")
+          rm -f "$link_path" || die "Could not remove $link_path"
+          tui_task_done "Removed $cmd" "$(pretty "$link_path")"
+          ;;
+        *)
+          tui_task_warn "$cmd points elsewhere ($link_target)" "left untouched"
+          ;;
+      esac
+    elif [ -e "$link_path" ]; then
+      tui_task_warn "$cmd is not a symlink" "left untouched"
+    else
+      tui_task_skip "$cmd not installed"
+    fi
+  done
+
   local helper_dir="${LAB_VPN_HELPER_DIR:-$(dirname "$HELPER_SOCKET")}"
   if [ -e "$HELPER_SOCKET" ] || [ -d "$helper_dir" ]; then
     tui_manual_action \
@@ -442,6 +502,7 @@ run_install() {
     "Build & Sign" \
     "Install App" \
     "Doctor Hook" \
+    "Home Lab CLI" \
     "Cloud Backup & Summary"
 
   # Step 0: Ensure wireguard-tools is installed
@@ -543,8 +604,38 @@ run_install() {
     tui_task_done "Registered doctor.d/lab-vpn" "$(pretty "$DOCTOR_LINK")"
   fi
 
-  # Step 4: Cloud backup check & manual actions
-  tui_step 4 "Cloud Backup & Summary"
+  # Step 4: Install companion home-lab-cli and home-lab-web launchers
+  tui_step 4 "Home Lab CLI"
+  local home_lab_repo=""
+  if home_lab_repo="$(resolve_home_lab_repo 2>/dev/null)"; then
+    tui_task_start "Installing home-lab-cli & home-lab-web"
+    if bash "$home_lab_repo/cli/install.sh" >/dev/null 2>&1; then
+      tui_task_done "Installed home-lab-cli & home-lab-web" "$(pretty "$HOME/.local/bin")"
+    else
+      tui_task_warn "home-lab CLI installer failed" "$(pretty "$home_lab_repo/cli/install.sh")"
+    fi
+  elif [ "${LAB_VPN_SKIP_HOME_LAB_CLONE:-0}" = "1" ]; then
+    tui_task_skip "home-lab repo not found (clone skipped)"
+  elif command -v git >/dev/null 2>&1; then
+    local clone_url="" clone_dest=""
+    clone_url="$(resolve_home_lab_clone_url)"
+    clone_dest="${HOME_LAB_REPO:-$HOME/Developer/home-lab}"
+    tui_task_start "Cloning companion home-lab repo"
+    tui_detail "Running: git clone --depth 1 $clone_url $clone_dest"
+    if [ ! -e "$clone_dest" ] && mkdir -p "$(dirname "$clone_dest")" && \
+       git clone --depth 1 "$clone_url" "$clone_dest" >/dev/null 2>&1 && \
+       [ -f "$clone_dest/cli/install.sh" ] && \
+       bash "$clone_dest/cli/install.sh" >/dev/null 2>&1; then
+      tui_task_done "Installed home-lab-cli & home-lab-web" "$(pretty "$HOME/.local/bin")"
+    else
+      tui_task_warn "Could not install home-lab CLI automatically" "clone home-lab and run cli/install.sh"
+    fi
+  else
+    tui_task_warn "home-lab repo not found and git is unavailable" "run home-lab/cli/install.sh manually"
+  fi
+
+  # Step 5: Cloud backup check & manual actions
+  tui_step 5 "Cloud Backup & Summary"
   local backup_display="<Cloud>/lab-vpn"
   local detected_backup=""
   if detected_backup="$(resolve_backup_dir 2>/dev/null)"; then

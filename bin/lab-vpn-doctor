@@ -14,6 +14,7 @@ Read-only health check for Lab VPN:
   - wireguard-tools (wg, wg-quick, wireguard-go) availability
   - <Cloud>/lab-vpn encrypted backup availability
   - Optional password-free helper service status
+  - Companion home-lab-cli & home-lab-web launchers
 EOF
       exit 0
       ;;
@@ -173,6 +174,17 @@ if [ -S "$HELPER_SOCKET" ] || [ -e "$HELPER_SOCKET" ]; then
 else
   info "password-free helper not enabled (open Lab VPN -> Enable Password-Free Controls...)"
 fi
+
+# 5. Companion home-lab CLI launchers (informational if absent)
+for cli_cmd in home-lab-cli home-lab-web; do
+  if [ -x "$HOME/.local/bin/$cli_cmd" ]; then
+    ok "$cli_cmd ($(pretty "$HOME/.local/bin/$cli_cmd"))"
+  elif cli_path="$(find_bin "$cli_cmd" 2>/dev/null)"; then
+    ok "$cli_cmd ($cli_path)"
+  else
+    info "$cli_cmd not installed (run: lab-vpn/install.sh or home-lab/cli/install.sh)"
+  fi
+done
 
 printf '  %sSummary:%s %d ok · %d warn\n' "$DIM" "$N" "$OK_N" "$WARN_N"
 [ "$WARN_N" -eq 0 ]
